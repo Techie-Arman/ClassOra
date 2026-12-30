@@ -61,6 +61,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
 
   const loadData = useCallback(async (requestedCourseId?: string) => {
     await seedDemoDataIfEmpty();
+    await syncEngine.pullLatest(user);
 
     const loadedCourses = (await db.courses.toArray()).filter(
       (course) => course.professor_id === user.id && !course.is_archived
@@ -85,7 +86,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
       let grps = await db.assessment_groups.where('course_id').equals(activeCourse.id).toArray();
       if (grps.length === 0) {
         const defaultGroup: AssessmentGroup = {
-          id: `grp_${activeCourse.id}_default`,
+          id: crypto.randomUUID(),
           course_id: activeCourse.id,
           group_name: 'Assessments',
           rule_type: 'sum',
@@ -111,7 +112,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
       const disps = await db.correction_requests.where('course_id').equals(activeCourse.id).toArray();
       setDisputes(disps);
     }
-  }, [user.id]);
+  }, [user]);
 
   const handleSelectCourse = async (courseId: string) => {
     await loadData(courseId);
@@ -133,7 +134,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
   ) => {
     const existing = records.find((r) => r.session_id === sessionId && r.enrollment_id === enrollmentId);
     const updatedRecord: AttendanceRecord = {
-      id: existing ? existing.id : `rec_${sessionId}_${enrollmentId}`,
+      id: existing ? existing.id : crypto.randomUUID(),
       session_id: sessionId,
       enrollment_id: enrollmentId,
       status,
@@ -162,7 +163,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
         const key = `${sessionId}_${enrollmentId}`;
         const existing = recordMap.get(key);
         const updated: AttendanceRecord = {
-          id: existing ? existing.id : `rec_${sessionId}_${enrollmentId}`,
+          id: existing ? existing.id : crypto.randomUUID(),
           session_id: sessionId,
           enrollment_id: enrollmentId,
           status,
@@ -189,7 +190,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
   ) => {
     if (!activeCourse) return;
     const newSession: AttendanceSession = {
-      id: `sess_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       session_date: date,
       slot_label: slotLabel,
@@ -199,7 +200,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
     };
 
     const initialRecords: AttendanceRecord[] = enrollments.map((enr) => ({
-      id: `rec_${newSession.id}_${enr.id}`,
+      id: crypto.randomUUID(),
       session_id: newSession.id,
       enrollment_id: enr.id,
       status: 'P',
@@ -229,7 +230,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
     if (!activeCourse) return;
 
     const leaveGrant = {
-      id: `leave_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       enrollment_id: enrollmentId,
       leave_type: leaveType,
@@ -240,6 +241,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
       created_at: new Date().toISOString(),
     };
     await db.leave_grants.add(leaveGrant);
+    await syncEngine.queueMutation('leave_grants', 'upsert', leaveGrant);
 
     const matchingSessions = sessions.filter(
       (s) => s.session_date >= startDate && s.session_date <= endDate
@@ -252,7 +254,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
         const key = `${sess.id}_${enrollmentId}`;
         const existing = recordMap.get(key);
         const updated: AttendanceRecord = {
-          id: existing ? existing.id : `rec_${sess.id}_${enrollmentId}`,
+          id: existing ? existing.id : crypto.randomUUID(),
           session_id: sess.id,
           enrollment_id: enrollmentId,
           status: leaveType,
@@ -280,7 +282,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
   ) => {
     const existing = scores.find((s) => s.assessment_id === assessmentId && s.enrollment_id === enrollmentId);
     const updatedScore: AssessmentScore = {
-      id: existing ? existing.id : `sc_${assessmentId}_${enrollmentId}`,
+      id: existing ? existing.id : crypto.randomUUID(),
       assessment_id: assessmentId,
       enrollment_id: enrollmentId,
       marks_obtained: marks,
@@ -308,7 +310,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
   const handleCreateAssessment = async (groupId: string, title: string, maxMarks: number) => {
     if (!activeCourse) return;
     const newAsm: Assessment = {
-      id: `asm_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       group_id: groupId,
       title,
@@ -339,7 +341,7 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
   ) => {
     if (!activeCourse) return;
     const newGroup: AssessmentGroup = {
-      id: `grp_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       group_name: groupName,
       rule_type: ruleType,
@@ -367,8 +369,8 @@ function ProfessorDashboard({ user }: { user: AppUser }) {
 
   const handleImportStudents = async (newStudents: Partial<Enrollment>[]) => {
     if (!activeCourse) return;
-    const fullList: Enrollment[] = newStudents.map((s, idx) => ({
-      id: `enr_${Date.now()}_${idx}`,
+    const fullList: Enrollment[] = newStudents.map((s) => ({
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       roll_number: s.roll_number || '00',
       enrollment_number: s.enrollment_number || 'ENR00',

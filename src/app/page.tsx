@@ -106,7 +106,7 @@ export default function LandingPage() {
               </div>
 
               <div className="pt-4 border-t border-[#E2E8F0] flex items-center justify-between text-xs font-mono font-bold text-[#0F172A]">
-                <span>Student Login (Demo: Rahul #14)</span>
+                <span>Student Login</span>
                 <span className="group-hover:translate-x-1 transition-transform">→</span>
               </div>
             </Link>

@@ -266,13 +266,30 @@ export async function seedDemoDataIfEmpty() {
   ];
 
   // Bulk add into Dexie
-  await db.courses.add(sampleCourse);
-  await db.enrollments.bulkAdd(enrollments);
-  await db.attendance_sessions.bulkAdd(sessions);
-  await db.attendance_records.bulkAdd(records);
-  await db.assessment_groups.bulkAdd([groupQuizzes, groupMidSem]);
-  await db.assessments.bulkAdd(assessments);
-  await db.assessment_scores.bulkAdd(scores);
-  await db.leave_grants.bulkAdd(leaves);
-  await db.correction_requests.bulkAdd(corrections);
+  await db.transaction(
+    'rw',
+    [
+      db.courses,
+      db.enrollments,
+      db.attendance_sessions,
+      db.attendance_records,
+      db.assessment_groups,
+      db.assessments,
+      db.assessment_scores,
+      db.leave_grants,
+      db.correction_requests,
+    ],
+    async () => {
+      if (await db.courses.count() > 0) return;
+      await db.courses.add(sampleCourse);
+      await db.enrollments.bulkAdd(enrollments);
+      await db.attendance_sessions.bulkAdd(sessions);
+      await db.attendance_records.bulkAdd(records);
+      await db.assessment_groups.bulkAdd([groupQuizzes, groupMidSem]);
+      await db.assessments.bulkAdd(assessments);
+      await db.assessment_scores.bulkAdd(scores);
+      await db.leave_grants.bulkAdd(leaves);
+      await db.correction_requests.bulkAdd(corrections);
+    }
+  );
 }

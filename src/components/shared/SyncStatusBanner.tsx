@@ -7,11 +7,13 @@ import { CloudOff, RefreshCw, AlertTriangle } from 'lucide-react';
 export function SyncStatusBanner() {
   const [syncState, setSyncState] = useState<SyncState>('synced');
   const [pendingCount, setPendingCount] = useState<number>(0);
+  const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
-    const unsubscribe = syncEngine.subscribe((state, count) => {
+    const unsubscribe = syncEngine.subscribe((state, count, error) => {
       setSyncState(state);
       setPendingCount(count);
+      setErrorMessage(error || '');
     });
     return () => unsubscribe();
   }, []);
@@ -33,6 +35,18 @@ export function SyncStatusBanner() {
           <span>Classroom Offline Mode active — local records cached in IndexedDB</span>
         </div>
       )}
+
+      {syncState === 'error' && (
+        <div className="bg-rose-50 border-b-2 border-rose-700 text-rose-900 px-4 py-2 text-xs md:text-sm font-medium flex items-center justify-center gap-3">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span className="break-words">{errorMessage || 'Data could not be refreshed.'}</span>
+          {pendingCount > 0 && (
+            <button type="button" onClick={() => void syncEngine.retryFailed()} className="underline font-bold shrink-0">
+              Retry
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -40,11 +54,13 @@ export function SyncStatusBanner() {
 export function SyncPill() {
   const [syncState, setSyncState] = useState<SyncState>('synced');
   const [pendingCount, setPendingCount] = useState<number>(0);
+  const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
-    const unsubscribe = syncEngine.subscribe((state, count) => {
+    const unsubscribe = syncEngine.subscribe((state, count, error) => {
       setSyncState(state);
       setPendingCount(count);
+      setErrorMessage(error || '');
     });
     return () => unsubscribe();
   }, []);
@@ -77,6 +93,19 @@ export function SyncPill() {
         <CloudOff className="w-3.5 h-3.5 text-slate-600" />
         <span>Offline</span>
       </div>
+    );
+  }
+
+  if (syncState === 'error') {
+    return (
+      <button
+        onClick={() => void syncEngine.retryFailed()}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-bold bg-rose-50 border-2 border-[#0F172A] text-rose-800 shadow-[1px_1px_0px_#0F172A]"
+        title={errorMessage || 'Sync failed'}
+      >
+        <AlertTriangle className="w-3.5 h-3.5" />
+        <span>Sync issue ({pendingCount})</span>
+      </button>
     );
   }
 

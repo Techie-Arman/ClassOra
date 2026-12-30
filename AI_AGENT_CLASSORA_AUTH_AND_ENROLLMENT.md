@@ -57,7 +57,7 @@ The login flow must:
 - Provide sign out.
 - Prevent manually navigating to `/professor` as a student or `/student` as a professor.
 
-The local demo must remain usable when Supabase environment variables are absent. Keep a clearly labelled demo-login path for the existing seeded experience. Do not treat editable `user_metadata` as an authorization source; role authorization must come from the trusted profile/database path.
+Do not expose or support local demo-account authentication. Seeded demo data may remain available for local development, but it does not grant access to either portal. Do not treat editable `user_metadata` as an authorization source; role authorization must come from the trusted profile/database path.
 
 ### Professor portal
 
@@ -90,7 +90,7 @@ After login, show a class-management section before or alongside the existing St
 - Show a clear error for an invalid, archived, or already-used code.
 - Refresh the visible class list and the existing attendance/marks view after successful enrollment.
 
-The existing demo student and demo course must continue to work exactly as before. The seeded Rahul Sharma enrollment should remain linked to the demo student identity.
+Keep the seeded demo student and course data intact. The seeded Rahul Sharma enrollment may retain its demo identity, but no demo account can use it to authenticate.
 
 ## Data and persistence rules
 
@@ -161,7 +161,7 @@ Before changing SQL, consult the current Supabase documentation and the reposito
 8. A student cannot access the professor portal, and a professor cannot access the student portal.
 9. Signing out removes access until the user signs in again.
 10. Existing attendance, marks, leave, dispute, export, and sync features still work.
-11. The demo remains functional without Supabase environment variables.
+11. Seeded demo data remains available without Supabase environment variables, but portal access requires authentication.
 12. `npm run lint` and `npm run build` pass.
 
 ## Validation plan
@@ -170,7 +170,7 @@ Run the smallest relevant checks first, then the full project checks:
 
 1. Type-check/build the application.
 2. Run the configured linter.
-3. Manually verify demo professor login, class creation, demo student login, and enrollment.
+3. Verify that demo credentials cannot authenticate, while normal Supabase professor/student login and enrollment continue to work.
 4. Verify that seeded Dexie records are still present after each flow.
 5. If Supabase schema or policies changed, run targeted policy/data-access verification before considering the task complete.
 

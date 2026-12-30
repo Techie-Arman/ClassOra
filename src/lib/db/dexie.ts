@@ -17,6 +17,7 @@ export interface SyncQueueItem {
   operation: 'upsert' | 'delete';
   payload: Record<string, unknown>;
   client_mutation_id: string;
+  actorId?: string;
   status: 'pending' | 'syncing' | 'failed';
   errorMessage?: string;
   createdAt: number;
@@ -50,6 +51,9 @@ export class ClassOraDatabase extends Dexie {
     });
     this.version(2).stores({
       courses: 'id, professor_id, course_code, join_code, is_archived',
+    });
+    this.version(3).stores({
+      syncQueue: '++id, status, client_mutation_id, actorId, createdAt',
     });
   }
 }

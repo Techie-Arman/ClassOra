@@ -24,6 +24,7 @@ import { LectureTimeline } from '@/components/student/LectureTimeline';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import { AuthGate } from '@/components/shared/AuthGate';
 import { CourseAccessPanel } from '@/components/shared/CourseAccessPanel';
+import { SyncStatusBanner } from '@/components/shared/SyncStatusBanner';
 import { AppUser } from '@/lib/auth';
 
 function StudentDashboard({ user }: { user: AppUser }) {
@@ -39,6 +40,7 @@ function StudentDashboard({ user }: { user: AppUser }) {
 
   const loadData = useCallback(async (requestedCourseId?: string) => {
     await seedDemoDataIfEmpty();
+    await syncEngine.pullLatest(user);
 
     const loadedCourses = await db.courses.toArray();
     setCourses(loadedCourses);
@@ -79,7 +81,7 @@ function StudentDashboard({ user }: { user: AppUser }) {
       setAssessments([]);
       setScores([]);
     }
-  }, [user.id]);
+  }, [user]);
 
   const handleSelectCourse = async (courseId: string) => {
     await loadData(courseId);
@@ -102,7 +104,7 @@ function StudentDashboard({ user }: { user: AppUser }) {
     if (!activeCourse || !currentStudent) return;
 
     const newRequest: CorrectionRequest = {
-      id: `cr_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       enrollment_id: currentStudent.id,
       target_type: targetType,
@@ -116,7 +118,11 @@ function StudentDashboard({ user }: { user: AppUser }) {
     };
 
     await db.correction_requests.add(newRequest);
-    await syncEngine.queueMutation('correction_requests', 'upsert', newRequest as unknown as Record<string, unknown>);
+    const remoteRequest = { ...newRequest };
+    delete remoteRequest.student_name;
+    delete remoteRequest.roll_number;
+    delete remoteRequest.target_description;
+    await syncEngine.queueMutation('correction_requests', 'upsert', remoteRequest as unknown as Record<string, unknown>);
   };
 
   if (!currentStudent) {
@@ -184,6 +190,7 @@ function StudentDashboard({ user }: { user: AppUser }) {
 
       {/* Main Student Container */}
       <main className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 space-y-6">
+        <SyncStatusBanner />
         <CourseAccessPanel
           user={user}
           courses={courses}
