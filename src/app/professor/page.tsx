@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { db } from '@/lib/db/dexie';
 import { seedDemoDataIfEmpty } from '@/lib/mockData';
@@ -25,6 +25,9 @@ import { BulkLeaveDrawer } from '@/components/professor/BulkLeaveDrawer';
 import { RosterImportModal } from '@/components/professor/RosterImportModal';
 import { DisputeResolutionDrawer } from '@/components/professor/DisputeResolutionDrawer';
 import { SyncStatusBanner, SyncPill } from '@/components/shared/SyncStatusBanner';
+import { AuthGate } from '@/components/shared/AuthGate';
+import { CourseAccessPanel } from '@/components/shared/CourseAccessPanel';
+import { AppUser } from '@/lib/auth';
 import { generateHODExcel, generateHODPDF } from '@/lib/export/exportEngine';
 import {
   Bell,
@@ -37,7 +40,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 
-export default function ProfessorPage() {
+function ProfessorDashboard({ user }: { user: AppUser }) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [activeCourseId, setActiveCourseId] = useState<string>('');
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
@@ -56,13 +59,16 @@ export default function ProfessorPage() {
   const [isRosterImportOpen, setIsRosterImportOpen] = useState(false);
   const [isDisputesOpen, setIsDisputesOpen] = useState(false);
 
-  const loadData = async () => {
+  const loadData = useCallback(async (requestedCourseId?: string) => {
     await seedDemoDataIfEmpty();
+    await syncEngine.pullLatest(user);
 
-    const loadedCourses = await db.courses.toArray();
+    const loadedCourses = (await db.courses.toArray()).filter(
+      (course) => course.professor_id === user.id && !course.is_archived
+    );
     setCourses(loadedCourses);
 
-    const activeCourse = loadedCourses[0];
+    const activeCourse = loadedCourses.find((course) => course.id === requestedCourseId) || loadedCourses[0];
     if (activeCourse) {
       setActiveCourseId(activeCourse.id);
       const enrs = await db.enrollments.where('course_id').equals(activeCourse.id).toArray();
@@ -77,7 +83,24 @@ export default function ProfessorPage() {
       const recs = await db.attendance_records.toArray();
       setRecords(recs);
 
-      const grps = await db.assessment_groups.where('course_id').equals(activeCourse.id).toArray();
+      let grps = await db.assessment_groups.where('course_id').equals(activeCourse.id).toArray();
+      if (grps.length === 0) {
+        const defaultGroup: AssessmentGroup = {
+          id: crypto.randomUUID(),
+          course_id: activeCourse.id,
+          group_name: 'Assessments',
+          rule_type: 'sum',
+          best_k_count: 2,
+          max_group_weight: 20,
+        };
+        await db.assessment_groups.add(defaultGroup);
+        await syncEngine.queueMutation(
+          'assessment_groups',
+          'upsert',
+          defaultGroup as unknown as Record<string, unknown>
+        );
+        grps = [defaultGroup];
+      }
       setGroups(grps);
 
       const asms = await db.assessments.where('course_id').equals(activeCourse.id).toArray();
@@ -89,11 +112,18 @@ export default function ProfessorPage() {
       const disps = await db.correction_requests.where('course_id').equals(activeCourse.id).toArray();
       setDisputes(disps);
     }
+  }, [user]);
+
+  const handleSelectCourse = async (courseId: string) => {
+    await loadData(courseId);
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
+    const timer = window.setTimeout(() => {
+      void loadData();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadData]);
 
   const activeCourse = courses.find((c) => c.id === activeCourseId) || courses[0];
 
@@ -104,7 +134,7 @@ export default function ProfessorPage() {
   ) => {
     const existing = records.find((r) => r.session_id === sessionId && r.enrollment_id === enrollmentId);
     const updatedRecord: AttendanceRecord = {
-      id: existing ? existing.id : `rec_${sessionId}_${enrollmentId}`,
+      id: existing ? existing.id : crypto.randomUUID(),
       session_id: sessionId,
       enrollment_id: enrollmentId,
       status,
@@ -133,7 +163,7 @@ export default function ProfessorPage() {
         const key = `${sessionId}_${enrollmentId}`;
         const existing = recordMap.get(key);
         const updated: AttendanceRecord = {
-          id: existing ? existing.id : `rec_${sessionId}_${enrollmentId}`,
+          id: existing ? existing.id : crypto.randomUUID(),
           session_id: sessionId,
           enrollment_id: enrollmentId,
           status,
@@ -160,7 +190,7 @@ export default function ProfessorPage() {
   ) => {
     if (!activeCourse) return;
     const newSession: AttendanceSession = {
-      id: `sess_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       session_date: date,
       slot_label: slotLabel,
@@ -170,7 +200,7 @@ export default function ProfessorPage() {
     };
 
     const initialRecords: AttendanceRecord[] = enrollments.map((enr) => ({
-      id: `rec_${newSession.id}_${enr.id}`,
+      id: crypto.randomUUID(),
       session_id: newSession.id,
       enrollment_id: enr.id,
       status: 'P',
@@ -184,6 +214,9 @@ export default function ProfessorPage() {
     await db.attendance_sessions.add(newSession);
     await db.attendance_records.bulkAdd(initialRecords);
     await syncEngine.queueMutation('attendance_sessions', 'upsert', newSession as unknown as Record<string, unknown>);
+    for (const record of initialRecords) {
+      await syncEngine.queueMutation('attendance_records', 'upsert', record as unknown as Record<string, unknown>);
+    }
   };
 
   const handleApplyLeave = async (
@@ -197,7 +230,7 @@ export default function ProfessorPage() {
     if (!activeCourse) return;
 
     const leaveGrant = {
-      id: `leave_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       enrollment_id: enrollmentId,
       leave_type: leaveType,
@@ -208,6 +241,7 @@ export default function ProfessorPage() {
       created_at: new Date().toISOString(),
     };
     await db.leave_grants.add(leaveGrant);
+    await syncEngine.queueMutation('leave_grants', 'upsert', leaveGrant);
 
     const matchingSessions = sessions.filter(
       (s) => s.session_date >= startDate && s.session_date <= endDate
@@ -220,7 +254,7 @@ export default function ProfessorPage() {
         const key = `${sess.id}_${enrollmentId}`;
         const existing = recordMap.get(key);
         const updated: AttendanceRecord = {
-          id: existing ? existing.id : `rec_${sess.id}_${enrollmentId}`,
+          id: existing ? existing.id : crypto.randomUUID(),
           session_id: sess.id,
           enrollment_id: enrollmentId,
           status: leaveType,
@@ -248,7 +282,7 @@ export default function ProfessorPage() {
   ) => {
     const existing = scores.find((s) => s.assessment_id === assessmentId && s.enrollment_id === enrollmentId);
     const updatedScore: AssessmentScore = {
-      id: existing ? existing.id : `sc_${assessmentId}_${enrollmentId}`,
+      id: existing ? existing.id : crypto.randomUUID(),
       assessment_id: assessmentId,
       enrollment_id: enrollmentId,
       marks_obtained: marks,
@@ -276,7 +310,7 @@ export default function ProfessorPage() {
   const handleCreateAssessment = async (groupId: string, title: string, maxMarks: number) => {
     if (!activeCourse) return;
     const newAsm: Assessment = {
-      id: `asm_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       group_id: groupId,
       title,
@@ -307,7 +341,7 @@ export default function ProfessorPage() {
   ) => {
     if (!activeCourse) return;
     const newGroup: AssessmentGroup = {
-      id: `grp_${Date.now()}`,
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       group_name: groupName,
       rule_type: ruleType,
@@ -335,8 +369,8 @@ export default function ProfessorPage() {
 
   const handleImportStudents = async (newStudents: Partial<Enrollment>[]) => {
     if (!activeCourse) return;
-    const fullList: Enrollment[] = newStudents.map((s, idx) => ({
-      id: `enr_${Date.now()}_${idx}`,
+    const fullList: Enrollment[] = newStudents.map((s) => ({
+      id: crypto.randomUUID(),
       course_id: activeCourse.id,
       roll_number: s.roll_number || '00',
       enrollment_number: s.enrollment_number || 'ENR00',
@@ -483,6 +517,14 @@ export default function ProfessorPage() {
 
       {/* Workspace Body */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-4 min-w-0">
+        <CourseAccessPanel
+          user={user}
+          courses={courses}
+          enrollments={enrollments}
+          onChanged={loadData}
+          selectedCourseId={activeCourseId}
+          onSelectCourse={handleSelectCourse}
+        />
         {/* Mode Switcher Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#0F172A] pb-3 font-mono text-xs w-full">
           <div className="flex flex-wrap gap-2">
@@ -607,5 +649,13 @@ export default function ProfessorPage() {
         onResolveDispute={handleResolveDispute}
       />
     </div>
+  );
+}
+
+export default function ProfessorPage() {
+  return (
+    <AuthGate role="professor">
+      {(user) => <ProfessorDashboard user={user} />}
+    </AuthGate>
   );
 }
